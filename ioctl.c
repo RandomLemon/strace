@@ -187,10 +187,24 @@ ioctl_decode_command_number(struct tcb *tcp)
 	const unsigned int code = tcp->u_arg[1];
 
 	switch (_IOC_TYPE(code)) {
-		case 'E':
-			return evdev_decode_number(code);
-		case 'H':
-			return hiddev_decode_number(code);
+	case 0:
+		/*
+		 * UVM commands on /dev/nvidia-uvm are bare integers with type
+		 * zero, so the fd path is the only discriminator; other type-0
+		 * ioctls are left to the ioctlent lookup below.
+		 */
+		return nvidia_ioctl_decode_command_number(tcp);
+	case 'E':
+		return evdev_decode_number(code);
+	case 'F':
+		/*
+		 * NVIDIA RM escapes (NV_IOCTL_MAGIC) share this letter with the
+		 * framebuffer ioctls; the fd's path decides which applies, and
+		 * the number is still looked up in ioctlent below.
+		 */
+		return nvidia_ioctl_decode_command_number(tcp);
+	case 'H':
+		return hiddev_decode_number(code);
 		case 'M':
 			if (_IOC_DIR(code) == _IOC_WRITE) {
 				tprintf("MIXER_WRITE(%u)", _IOC_NR(code));
@@ -245,6 +259,21 @@ ioctl_decode(struct tcb *tcp)
 	case 0x54:
 #endif /* !ALPHA */
 		return term_ioctl(tcp, code, arg);
+	case 0:
+		/*
+		 * UVM commands on /dev/nvidia-uvm are bare integers with type 0,
+		 * so they land here; only that device is claimed, everything else
+		 * keeps the default raw-pointer rendering.
+		 */
+		return nvidia_ioctl(tcp, code, arg);
+	case 'F':
+	case 'm':
+		/*
+		 * 'F' is the NVIDIA RM magic (framebuffer ioctls also use 'F',
+		 * but those are matched by ioctlent inside file_ioctl), 'm' is
+		 * the NVKMS magic; both are dispatched after probing the fd path.
+		 */
+		return nvidia_ioctl(tcp, code, arg);
 	case 0x89:
 		return sock_ioctl(tcp, code, arg);
 	case 'p':

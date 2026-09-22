@@ -1,0 +1,19 @@
+// NVIDIA RM ioctl request numbers (nv_escape.h, nv-ioctl-numbers.h,
+// nv-ioctl-numa.h).  The kernel driver (kernel-open/nvidia/nv.c) switches on
+// _IOC_NR(cmd) only, so these are dispatched by request number.
+//
+// Only the commands that the syzkaller description models are listed here:
+// shipping a name has to keep "strace output name == syzkaller const name",
+// because both trace converters (trace2syz, moonshine) evaluate the name in
+// the command-argument position and abort the whole trace otherwise.
+// Unlisted numbers keep the generic _IOC(...) rendering they get today.
+NV_ESC_RM_ALLOC_MEMORY		0x27
+NV_ESC_RM_FREE			0x29
+NV_ESC_RM_CONTROL		0x2a
+NV_ESC_RM_ALLOC			0x2b
+NV_ESC_RM_MAP_MEMORY		0x4e
+NV_ESC_RM_UPDATE_DEVICE_MAPPING_INFO	0x5e
+NV_ESC_CARD_INFO		0xc8
+NV_ESC_REGISTER_FD		0xc9
+NV_ESC_ALLOC_OS_EVENT		0xce
+NV_ESC_NUMA_INFO		0xd7

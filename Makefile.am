@@ -173,6 +173,7 @@ strace_SOURCES =	\
 	netlink.c       \
 	nsig.h		\
 	numa.c		\
+	nvidia.c	\
 	oldstat.c	\
 	open.c		\
 	or1k_atomic.c	\

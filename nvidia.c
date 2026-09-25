@@ -33,6 +33,13 @@
  * nvkms-ioctl.h.  scripts/nvidia_abi_check.c is the oracle for their sizes and
  * for every request value; RM structs are printed only when the traced size
  * matches, so a size mismatch keeps the raw pointer instead of misparsing.
+ *
+ * The brace nesting has to mirror the description's struct nesting, because
+ * evalFields()/Parse_StructType() bind printed fields by position and the
+ * converters discard comments: a flat rendering of
+ * nv_ioctl_nvos02_parameters_with_fd is read as {h_root, h_object_parent} and
+ * the rest is dropped.  Requests whose description wraps a struct (the two
+ * *_with_fd forms) are printed nested for that reason.
  */
 
 #include "defs.h"
@@ -306,7 +313,14 @@ print_nvos02_with_fd(struct tcb *const tcp, const kernel_ulong_t addr,
 	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
 		return RVAL_DECODED;
 
-	tprints("{");
+	/*
+	 * The request is nv_ioctl_nvos02_parameters_with_fd, which the
+	 * description models as {nvos02 params; int fd}, so the parameters are
+	 * nested one level deep.  The trace converters drop C comments and
+	 * bind fields by position, so a flattened rendering would put
+	 * h_object_parent into the fd slot and discard every other field.
+	 */
+	tprints("{{");
 	PRINT_KLX("h_root", a.params.hRoot);
 	tprints(", ");
 	PRINT_KLX("h_object_parent", a.params.hObjectParent);
@@ -320,9 +334,9 @@ print_nvos02_with_fd(struct tcb *const tcp, const kernel_ulong_t addr,
 	PRINT_KLX("p_memory", a.params.pMemory);
 	tprints(", ");
 	PRINT_KLX("limit", a.params.limit);
-	tprintf(", status=%d} /* fd=", (int) a.params.status);
+	tprintf(", status=%d}, ", (int) a.params.status);
 	printfd(tcp, a.fd);
-	tprints(" */");
+	tprints("}");
 	return RVAL_DECODED;
 }
 
@@ -339,7 +353,8 @@ print_nvos33_with_fd(struct tcb *const tcp, const kernel_ulong_t addr,
 	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
 		return RVAL_DECODED;
 
-	tprints("{");
+	/* nv_ioctl_nvos33_parameters_with_fd: same nesting as nvos02, see above. */
+	tprints("{{");
 	PRINT_KLX("h_client", a.params.hClient);
 	tprints(", ");
 	PRINT_KLX("h_device", a.params.hDevice);
@@ -354,9 +369,9 @@ print_nvos33_with_fd(struct tcb *const tcp, const kernel_ulong_t addr,
 	tprintf(", status=%d", (int) a.params.status);
 	tprints(", ");
 	PRINT_KLX("flags", (uint32_t) a.params.flags);
-	tprints("} /* fd=");
+	tprints("}, ");
 	printfd(tcp, a.fd);
-	tprints(" */");
+	tprints("}");
 	return RVAL_DECODED;
 }
 

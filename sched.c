@@ -30,7 +30,13 @@
 #include "defs.h"
 
 #include <sched.h>
-#include "sched_attr.h"
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 41))
+/* Since glibc 2.41 <sched.h> declares struct sched_attr itself; including the
+ * local copy would be a redefinition. */
+# define SCHED_ATTR_MIN_SIZE	48
+#else
+# include "sched_attr.h"
+#endif
 
 #include "xlat/schedulers.h"
 #include "xlat/sched_flags.h"

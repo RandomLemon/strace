@@ -6,6 +6,7 @@
 // Only the commands that the syzkaller description models are listed here: see
 // xlat/nv_esc_rm.in for why an unmodeled name must not be shipped.
 UVM_CREATE_RANGE_GROUP			23
+UVM_DESTROY_RANGE_GROUP			24
 UVM_REGISTER_GPU_VASPACE		25
 UVM_REGISTER_CHANNEL			27
 UVM_MAP_EXTERNAL_ALLOCATION		33

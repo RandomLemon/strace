@@ -67,6 +67,7 @@
 
 /* UVM command values (bare integers, no _IOC encoding). */
 #define UVM_NR_CREATE_RANGE_GROUP		23
+#define UVM_NR_DESTROY_RANGE_GROUP		24
 #define UVM_NR_MAP_EXTERNAL_ALLOCATION		33
 #define UVM_NR_FREE				34
 #define UVM_NR_PAGEABLE_MEM_ACCESS		39
@@ -601,8 +602,9 @@ print_uvm_mm_initialize(struct tcb *const tcp, const kernel_ulong_t addr)
 	return RVAL_DECODED;
 }
 
+/* UVM_CREATE_RANGE_GROUP and UVM_DESTROY_RANGE_GROUP share this layout. */
 static int
-print_uvm_create_range_group(struct tcb *const tcp, const kernel_ulong_t addr)
+print_uvm_range_group(struct tcb *const tcp, const kernel_ulong_t addr)
 {
 	struct uvm_create_range_group_params a;
 
@@ -683,7 +685,8 @@ struct nvidia_decoder {
 static const struct nvidia_decoder uvm_decoders[] = {
 	{ UVM_NR_INITIALIZE,			print_uvm_initialize },
 	{ UVM_NR_MM_INITIALIZE,			print_uvm_mm_initialize },
-	{ UVM_NR_CREATE_RANGE_GROUP,		print_uvm_create_range_group },
+	{ UVM_NR_CREATE_RANGE_GROUP,		print_uvm_range_group },
+	{ UVM_NR_DESTROY_RANGE_GROUP,		print_uvm_range_group },
 	{ UVM_NR_MAP_EXTERNAL_ALLOCATION,	print_uvm_range },
 	{ UVM_NR_FREE,				print_uvm_free },
 	{ UVM_NR_PAGEABLE_MEM_ACCESS,		print_uvm_pageable_mem_access },

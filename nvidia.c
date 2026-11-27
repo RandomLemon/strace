@@ -69,6 +69,7 @@
 #define NV_ESC_NR_STATUS_CODE			0xd1
 #define NV_ESC_NR_CHECK_VERSION_STR		0xd2
 #define NV_ESC_NR_IOCTL_XFER_CMD		0xd3
+#define NV_ESC_NR_ATTACH_GPUS_TO_FD		0xd4
 #define NV_ESC_NR_QUERY_DEVICE_INTR		0xd5
 #define NV_ESC_NR_SYS_PARAMS			0xd6
 #define NV_ESC_NR_NUMA_INFO			0xd7
@@ -723,6 +724,31 @@ print_xfer(struct tcb *const tcp, const kernel_ulong_t addr,
 }
 
 static int
+print_attach_gpus(struct tcb *const tcp, const kernel_ulong_t addr,
+		  const unsigned int size)
+{
+	uint32_t gpus[8];
+	const unsigned int n = size / sizeof(uint32_t);
+	unsigned int i;
+
+	if (size % sizeof(uint32_t) != 0 || n < 1 || n > ARRAY_SIZE(gpus))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, size, gpus))
+		return RVAL_DECODED;
+
+	tprints("[");
+	for (i = 0; i < n; ++i) {
+		if (i)
+			tprints(", ");
+		tprintf("%#x", gpus[i]);
+	}
+	tprints("]");
+	return RVAL_DECODED;
+}
+
+static int
 print_query_device_intr(struct tcb *const tcp, const kernel_ulong_t addr,
 			const unsigned int size)
 {
@@ -1019,6 +1045,7 @@ static const struct nvidia_rm_decoder rm_decoders[] = {
 	{ NV_ESC_NR_STATUS_CODE,			print_status_code },
 	{ NV_ESC_NR_CHECK_VERSION_STR,			print_rm_api_version },
 	{ NV_ESC_NR_IOCTL_XFER_CMD,			print_xfer },
+	{ NV_ESC_NR_ATTACH_GPUS_TO_FD,			print_attach_gpus },
 	{ NV_ESC_NR_QUERY_DEVICE_INTR,			print_query_device_intr },
 	{ NV_ESC_NR_SYS_PARAMS,				print_sys_params },
 	{ NV_ESC_NR_SET_NUMA_STATUS,			print_set_numa_status },
@@ -1104,8 +1131,28 @@ nvidia_ioctl_decode_command_number(struct tcb *const tcp)
 		 * RM escapes share magic 'F' with the framebuffer ioctls, so
 		 * only request numbers nv_esc_rm knows are claimed here.
 		 */
-		if (_IOC_TYPE(code) == 'F')
-			name = xlookup(nv_esc_rm, _IOC_NR(code));
+		if (_IOC_TYPE(code) != 'F')
+			break;
+		/*
+		 * NV_ESC_ATTACH_GPUS_TO_FD encodes the GPU count in the size
+		 * field (4 * N), so one xlat entry cannot name it.  The
+		 * description models N=1..8 as separate const names; larger
+		 * requests keep the generic _IOC(...) rendering.
+		 */
+		if (_IOC_NR(code) == NV_ESC_NR_ATTACH_GPUS_TO_FD) {
+			const unsigned int n =
+				_IOC_SIZE(code) / sizeof(uint32_t);
+
+			if (_IOC_SIZE(code) % sizeof(uint32_t) != 0 ||
+			    n < 1 || n > 8)
+				return 0;
+			if (n == 1)
+				tprints("NV_ESC_ATTACH_GPUS_TO_FD");
+			else
+				tprintf("NV_ESC_ATTACH_GPUS_TO_FD_%u", n);
+			return 1;
+		}
+		name = xlookup(nv_esc_rm, _IOC_NR(code));
 		break;
 	case NV_DEVICE_UVM:
 		/*

@@ -80,10 +80,22 @@
 /* UVM command values (bare integers, no _IOC encoding). */
 #define UVM_NR_CREATE_RANGE_GROUP		23
 #define UVM_NR_DESTROY_RANGE_GROUP		24
+#define UVM_NR_UNREGISTER_GPU_VASPACE		26
+#define UVM_NR_UNREGISTER_CHANNEL		28
+#define UVM_NR_SET_RANGE_GROUP			31
 #define UVM_NR_MAP_EXTERNAL_ALLOCATION		33
 #define UVM_NR_FREE				34
 #define UVM_NR_PAGEABLE_MEM_ACCESS		39
+#define UVM_NR_SET_PREFERRED_LOCATION		42
+#define UVM_NR_UNSET_PREFERRED_LOCATION		43
+#define UVM_NR_ENABLE_READ_DUPLICATION		44
+#define UVM_NR_DISABLE_READ_DUPLICATION		45
+#define UVM_NR_SET_ACCESSED_BY			46
+#define UVM_NR_UNSET_ACCESSED_BY		47
+#define UVM_NR_MIGRATE				51
+#define UVM_NR_MIGRATE_RANGE_GROUP		53
 #define UVM_NR_MAP_DYNAMIC_PARALLELISM_REGION	65
+#define UVM_NR_UNMAP_EXTERNAL			66
 #define UVM_NR_ALLOC_SEMAPHORE_POOL		68
 #define UVM_NR_VALIDATE_VA_RANGE		72
 #define UVM_NR_CREATE_EXTERNAL_RANGE		73
@@ -327,6 +339,78 @@ struct uvm_pageable_mem_access_params {
 	int32_t rmStatus;
 };
 
+/*
+ * C5 structs (uvm_ioctl.h).  NvProcessorUuid is NvU8[16] with alignment 1
+ * (nvCpuUuid.h: NV_UUID_LEN 16); any NvU64 field keeps the usual 8-byte
+ * alignment, matching the descriptions' [size[N]] and the ABI oracle.
+ */
+struct uvm_unregister_gpu_va_space_params {
+	uint8_t gpuUuid[16];
+	int32_t rmStatus;
+};
+
+struct uvm_unregister_channel_params {
+	uint32_t hClient;
+	uint32_t hChannel;
+	int32_t rmStatus;
+};
+
+struct uvm_set_range_group_params {
+	uint64_t rangeGroupId;
+	uint64_t requestedBase;
+	uint64_t length;
+	int32_t rmStatus;
+};
+
+struct uvm_set_preferred_location_params {
+	uint64_t requestedBase;
+	uint64_t length;
+	uint8_t preferredLocation[16];
+	int32_t preferredCpuNumaNode;
+	int32_t rmStatus;
+};
+
+/* UVM_UNSET_PREFERRED_LOCATION, UVM_ENABLE/DISABLE_READ_DUPLICATION. */
+struct uvm_range_status_params {
+	uint64_t requestedBase;
+	uint64_t length;
+	int32_t rmStatus;
+};
+
+/* UVM_SET_ACCESSED_BY and UVM_UNSET_ACCESSED_BY. */
+struct uvm_accessed_by_params {
+	uint64_t requestedBase;
+	uint64_t length;
+	uint8_t accessedByUuid[16];
+	int32_t rmStatus;
+};
+
+struct uvm_migrate_params {
+	uint64_t base;
+	uint64_t length;
+	uint8_t destinationUuid[16];
+	uint32_t flags;
+	uint64_t semaphoreAddress;
+	uint32_t semaphorePayload;
+	int32_t cpuNumaNode;
+	uint64_t userSpaceStart;
+	uint64_t userSpaceLength;
+	int32_t rmStatus;
+};
+
+struct uvm_migrate_range_group_params {
+	uint64_t rangeGroupId;
+	uint8_t destinationUuid[16];
+	int32_t rmStatus;
+};
+
+struct uvm_unmap_external_params {
+	uint64_t base;
+	uint64_t length;
+	uint8_t gpuUuid[16];
+	int32_t rmStatus;
+};
+
 static int
 nv_is_prefix(const char *string, const char *prefix)
 {
@@ -374,6 +458,15 @@ NV_ASSERT_SIZE(uvm_create_range_group_params, 16);
 NV_ASSERT_SIZE(uvm_range_params, 16);
 NV_ASSERT_SIZE(uvm_free_params, 16);
 NV_ASSERT_SIZE(uvm_pageable_mem_access_params, 8);
+NV_ASSERT_SIZE(uvm_unregister_gpu_va_space_params, 20);
+NV_ASSERT_SIZE(uvm_unregister_channel_params, 12);
+NV_ASSERT_SIZE(uvm_set_range_group_params, 32);
+NV_ASSERT_SIZE(uvm_set_preferred_location_params, 40);
+NV_ASSERT_SIZE(uvm_range_status_params, 24);
+NV_ASSERT_SIZE(uvm_accessed_by_params, 40);
+NV_ASSERT_SIZE(uvm_migrate_params, 80);
+NV_ASSERT_SIZE(uvm_migrate_range_group_params, 32);
+NV_ASSERT_SIZE(uvm_unmap_external_params, 40);
 
 /* Print "<name>=0x..." with the target's kernel-word width. */
 #define PRINT_KLX(name, val) \
@@ -1000,12 +1093,200 @@ print_uvm_pageable_mem_access(struct tcb *const tcp, const kernel_ulong_t addr)
 }
 
 /*
+ * NvProcessorUuid is a 16-byte array (nvCpuUuid.h: NV_UUID_LEN 16).  Print it
+ * as an array literal so the converters bind it positionally to the
+ * description's array[int8, 16] instead of treating it as a scalar.
+ */
+static void
+print_uvm_uuid(const char *name, const uint8_t uuid[16])
+{
+	size_t i;
+
+	tprintf("%s=[", name);
+	for (i = 0; i < 16; ++i)
+		tprintf("%s0x%02x", i ? ", " : "", uuid[i]);
+	tprints("]");
+}
+
+static int
+print_uvm_unregister_gpu_va_space(struct tcb *const tcp,
+				  const kernel_ulong_t addr)
+{
+	struct uvm_unregister_gpu_va_space_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	print_uvm_uuid("gpu_uuid", a.gpuUuid);
+	tprintf(", rm_status=%d}", (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+static int
+print_uvm_unregister_channel(struct tcb *const tcp,
+			     const kernel_ulong_t addr)
+{
+	struct uvm_unregister_channel_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprintf("{h_client=0x%x, h_channel=0x%x, rm_status=%d}",
+		a.hClient, a.hChannel, (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+static int
+print_uvm_set_range_group(struct tcb *const tcp, const kernel_ulong_t addr)
+{
+	struct uvm_set_range_group_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("range_group_id", a.rangeGroupId);
+	tprints(", ");
+	PRINT_KLX("requested_base", a.requestedBase);
+	tprints(", ");
+	PRINT_KLX("length", a.length);
+	tprintf(", rm_status=%d}", (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+static int
+print_uvm_set_preferred_location(struct tcb *const tcp,
+				 const kernel_ulong_t addr)
+{
+	struct uvm_set_preferred_location_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("requested_base", a.requestedBase);
+	tprints(", ");
+	PRINT_KLX("length", a.length);
+	tprints(", ");
+	print_uvm_uuid("preferred_location", a.preferredLocation);
+	tprintf(", preferred_cpu_numa_node=%d, rm_status=%d}",
+		(int) a.preferredCpuNumaNode, (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+/* UVM_UNSET_PREFERRED_LOCATION, UVM_ENABLE/DISABLE_READ_DUPLICATION. */
+static int
+print_uvm_range_status(struct tcb *const tcp, const kernel_ulong_t addr)
+{
+	struct uvm_range_status_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("requested_base", a.requestedBase);
+	tprints(", ");
+	PRINT_KLX("length", a.length);
+	tprintf(", rm_status=%d}", (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+/* UVM_SET_ACCESSED_BY and UVM_UNSET_ACCESSED_BY. */
+static int
+print_uvm_accessed_by(struct tcb *const tcp, const kernel_ulong_t addr)
+{
+	struct uvm_accessed_by_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("requested_base", a.requestedBase);
+	tprints(", ");
+	PRINT_KLX("length", a.length);
+	tprints(", ");
+	print_uvm_uuid("accessed_by_uuid", a.accessedByUuid);
+	tprintf(", rm_status=%d}", (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+static int
+print_uvm_migrate(struct tcb *const tcp, const kernel_ulong_t addr)
+{
+	struct uvm_migrate_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("base", a.base);
+	tprints(", ");
+	PRINT_KLX("length", a.length);
+	tprints(", ");
+	print_uvm_uuid("destination_uuid", a.destinationUuid);
+	tprintf(", flags=0x%x, ", a.flags);
+	PRINT_KLX("semaphore_address", a.semaphoreAddress);
+	tprintf(", semaphore_payload=0x%x, cpu_numa_node=%d, ",
+		a.semaphorePayload, (int) a.cpuNumaNode);
+	PRINT_KLX("user_space_start", a.userSpaceStart);
+	tprints(", ");
+	PRINT_KLX("user_space_length", a.userSpaceLength);
+	tprintf(", rm_status=%d}", (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+static int
+print_uvm_migrate_range_group(struct tcb *const tcp,
+			      const kernel_ulong_t addr)
+{
+	struct uvm_migrate_range_group_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("range_group_id", a.rangeGroupId);
+	tprints(", ");
+	print_uvm_uuid("destination_uuid", a.destinationUuid);
+	tprintf(", rm_status=%d}", (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+static int
+print_uvm_unmap_external(struct tcb *const tcp, const kernel_ulong_t addr)
+{
+	struct uvm_unmap_external_params a;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("base", a.base);
+	tprints(", ");
+	PRINT_KLX("length", a.length);
+	tprints(", ");
+	print_uvm_uuid("gpu_uuid", a.gpuUuid);
+	tprintf(", rm_status=%d}", (int) a.rmStatus);
+	return RVAL_DECODED;
+}
+
+/*
  * Commands are keyed by request number.  Commands that the description models
  * but whose layout this file does not walk are deliberately absent from the
  * table (UVM_REGISTER_GPU, UVM_REGISTER_GPU_VASPACE, UVM_REGISTER_CHANNEL and
- * UVM_ALLOC_SEMAPHORE_POOL all begin with fields such as a 16-byte device UUID
- * or the remap table): their request is still named, and the argument stays
- * the raw pointer.
+ * UVM_ALLOC_SEMAPHORE_POOL): their request is still named, and the argument
+ * stays the raw pointer.  The C5 slice walks every command whose struct is a
+ * flat scalar/UUID layout.
  */
 struct nvidia_decoder {
 	uint64_t cmd;
@@ -1017,10 +1298,22 @@ static const struct nvidia_decoder uvm_decoders[] = {
 	{ UVM_NR_MM_INITIALIZE,			print_uvm_mm_initialize },
 	{ UVM_NR_CREATE_RANGE_GROUP,		print_uvm_range_group },
 	{ UVM_NR_DESTROY_RANGE_GROUP,		print_uvm_range_group },
+	{ UVM_NR_UNREGISTER_GPU_VASPACE,	print_uvm_unregister_gpu_va_space },
+	{ UVM_NR_UNREGISTER_CHANNEL,		print_uvm_unregister_channel },
+	{ UVM_NR_SET_RANGE_GROUP,		print_uvm_set_range_group },
 	{ UVM_NR_MAP_EXTERNAL_ALLOCATION,	print_uvm_range },
 	{ UVM_NR_FREE,				print_uvm_free },
 	{ UVM_NR_PAGEABLE_MEM_ACCESS,		print_uvm_pageable_mem_access },
+	{ UVM_NR_SET_PREFERRED_LOCATION,	print_uvm_set_preferred_location },
+	{ UVM_NR_UNSET_PREFERRED_LOCATION,	print_uvm_range_status },
+	{ UVM_NR_ENABLE_READ_DUPLICATION,	print_uvm_range_status },
+	{ UVM_NR_DISABLE_READ_DUPLICATION,	print_uvm_range_status },
+	{ UVM_NR_SET_ACCESSED_BY,		print_uvm_accessed_by },
+	{ UVM_NR_UNSET_ACCESSED_BY,		print_uvm_accessed_by },
+	{ UVM_NR_MIGRATE,			print_uvm_migrate },
+	{ UVM_NR_MIGRATE_RANGE_GROUP,		print_uvm_migrate_range_group },
 	{ UVM_NR_MAP_DYNAMIC_PARALLELISM_REGION, print_uvm_range },
+	{ UVM_NR_UNMAP_EXTERNAL,		print_uvm_unmap_external },
 	{ UVM_NR_VALIDATE_VA_RANGE,		print_uvm_range },
 	{ UVM_NR_CREATE_EXTERNAL_RANGE,		print_uvm_range },
 };

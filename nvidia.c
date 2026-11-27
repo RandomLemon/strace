@@ -102,6 +102,13 @@
 #define UVM_NR_MM_INITIALIZE			75
 #define UVM_NR_INITIALIZE			0x30000001
 
+/* RM_CONTROL sub-command values (src/common/sdk/nvidia/inc/ctrl/ctrl*.h). */
+#define NV0000_CTRL_CMD_CLIENT_GET_ADDR_SPACE_TYPE		0x00000d01
+#define NV906F_CTRL_GET_CLASS_ENGINEID				0x906f0101
+#define NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN		0xc36f0108
+#define NV0080_CTRL_CMD_FIFO_GET_CHANNELLIST			0x0080170d
+#define NV2080_CTRL_CMD_GR_GET_CTX_BUFFER_SIZE			0x20801218
+
 /* nv-ioctl.h */
 struct nv_ioctl_register_fd {
 	int32_t ctl_fd;
@@ -271,6 +278,39 @@ struct nvos54 {
 	int32_t status;
 };
 
+/*
+ * NVOS54::params blocks for the five hottest RM_CONTROL sub-commands.  They
+ * are printed nested only when paramsSize equals sizeof() below, so a trace
+ * from a different command keeps the raw pointer instead of misparsing.
+ */
+struct nv0000_ctrl_client_get_addr_space_type_params {
+	uint32_t hObject;
+	uint32_t mapFlags;
+	uint32_t addrSpaceType;
+};
+
+struct nv906f_ctrl_get_class_engineid_params {
+	uint32_t hObject;
+	uint32_t classEngineID;
+	uint32_t classID;
+	uint32_t engineID;
+};
+
+struct nvc36f_ctrl_cmd_gpfifo_get_work_submit_token_params {
+	uint32_t workSubmitToken;
+};
+
+struct nv0080_ctrl_fifo_get_channellist_params {
+	uint32_t numChannels;
+	uint64_t pChannelHandleList;
+	uint64_t pChannelList;
+};
+
+struct nv2080_ctrl_gr_get_ctx_buffer_size_params {
+	uint32_t hChannel;
+	uint64_t totalBufferSize;
+};
+
 struct nvos56 {
 	uint32_t hClient;
 	uint32_t hDevice;
@@ -437,6 +477,11 @@ NV_ASSERT_SIZE(nvos02_with_fd, 56);
 NV_ASSERT_SIZE(nvos33, 48);
 NV_ASSERT_SIZE(nvos33_with_fd, 56);
 NV_ASSERT_SIZE(nvos54, 32);
+NV_ASSERT_SIZE(nv0000_ctrl_client_get_addr_space_type_params, 12);
+NV_ASSERT_SIZE(nv906f_ctrl_get_class_engineid_params, 16);
+NV_ASSERT_SIZE(nvc36f_ctrl_cmd_gpfifo_get_work_submit_token_params, 4);
+NV_ASSERT_SIZE(nv0080_ctrl_fifo_get_channellist_params, 24);
+NV_ASSERT_SIZE(nv2080_ctrl_gr_get_ctx_buffer_size_params, 16);
 NV_ASSERT_SIZE(nvos56, 40);
 NV_ASSERT_SIZE(nvos64, 48);
 NV_ASSERT_SIZE(nv_ioctl_register_fd, 4);
@@ -565,6 +610,86 @@ print_nvos33_with_fd(struct tcb *const tcp, const kernel_ulong_t addr,
 	return RVAL_DECODED;
 }
 
+/*
+ * Prints NVOS54::params for the five typed RM_CONTROL slices and returns true
+ * when it did.  Every branch requires paramsSize to equal the SDK struct size;
+ * otherwise the caller falls back to printing the raw pointer.  The field
+ * order mirrors dev_nvidia.txt (padding is not printed; the converters bind by
+ * position and skip pad fields).
+ */
+static bool
+print_nvos54_params(struct tcb *const tcp, const uint32_t cmd,
+		    const kernel_ulong_t addr, const uint32_t size)
+{
+	if (!addr || !verbose(tcp))
+		return false;
+
+	switch (cmd) {
+	case NV0000_CTRL_CMD_CLIENT_GET_ADDR_SPACE_TYPE: {
+		struct nv0000_ctrl_client_get_addr_space_type_params p;
+		if (size != sizeof(p) || umoven(tcp, addr, sizeof(p), &p) < 0)
+			return false;
+		tprints("params={");
+		PRINT_KLX("h_object", p.hObject);
+		tprints(", ");
+		PRINT_KLX("map_flags", p.mapFlags);
+		tprints(", ");
+		PRINT_KLX("addr_space_type", p.addrSpaceType);
+		tprints("}");
+		return true;
+	}
+	case NV906F_CTRL_GET_CLASS_ENGINEID: {
+		struct nv906f_ctrl_get_class_engineid_params p;
+		if (size != sizeof(p) || umoven(tcp, addr, sizeof(p), &p) < 0)
+			return false;
+		tprints("params={");
+		PRINT_KLX("h_object", p.hObject);
+		tprints(", ");
+		PRINT_KLX("class_engine_id", p.classEngineID);
+		tprints(", ");
+		PRINT_KLX("class_id", p.classID);
+		tprints(", ");
+		PRINT_KLX("engine_id", p.engineID);
+		tprints("}");
+		return true;
+	}
+	case NVC36F_CTRL_CMD_GPFIFO_GET_WORK_SUBMIT_TOKEN: {
+		struct nvc36f_ctrl_cmd_gpfifo_get_work_submit_token_params p;
+		if (size != sizeof(p) || umoven(tcp, addr, sizeof(p), &p) < 0)
+			return false;
+		tprints("params={");
+		PRINT_KLX("work_submit_token", p.workSubmitToken);
+		tprints("}");
+		return true;
+	}
+	case NV0080_CTRL_CMD_FIFO_GET_CHANNELLIST: {
+		struct nv0080_ctrl_fifo_get_channellist_params p;
+		if (size != sizeof(p) || umoven(tcp, addr, sizeof(p), &p) < 0)
+			return false;
+		tprints("params={");
+		PRINT_KLX("num_channels", p.numChannels);
+		tprints(", ");
+		PRINT_KLX("p_channel_handle_list", p.pChannelHandleList);
+		tprints(", ");
+		PRINT_KLX("p_channel_list", p.pChannelList);
+		tprints("}");
+		return true;
+	}
+	case NV2080_CTRL_CMD_GR_GET_CTX_BUFFER_SIZE: {
+		struct nv2080_ctrl_gr_get_ctx_buffer_size_params p;
+		if (size != sizeof(p) || umoven(tcp, addr, sizeof(p), &p) < 0)
+			return false;
+		tprints("params={");
+		PRINT_KLX("h_channel", p.hChannel);
+		tprints(", ");
+		PRINT_KLX("total_buffer_size", p.totalBufferSize);
+		tprints("}");
+		return true;
+	}
+	}
+	return false;
+}
+
 static int
 print_nvos54(struct tcb *const tcp, const kernel_ulong_t addr,
 	     const unsigned int size)
@@ -578,11 +703,6 @@ print_nvos54(struct tcb *const tcp, const kernel_ulong_t addr,
 	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
 		return RVAL_DECODED;
 
-	/*
-	 * a.params addresses a command-specific block of up to 16 KiB whose
-	 * layout is selected by a.cmd (an RM class/command pair), so only the
-	 * pointer is printed.
-	 */
 	tprints("{");
 	PRINT_KLX("h_client", a.hClient);
 	tprints(", ");
@@ -592,7 +712,9 @@ print_nvos54(struct tcb *const tcp, const kernel_ulong_t addr,
 	tprints(", ");
 	PRINT_KLX("flags", a.flags);
 	tprints(", ");
-	PRINT_KLX("params", a.params);
+	/* Typed sub-command blocks; unmodelled cmds keep the raw pointer. */
+	if (!print_nvos54_params(tcp, (uint32_t) a.cmd, a.params, a.paramsSize))
+		PRINT_KLX("params", a.params);
 	tprintf(", params_size=%u, status=%d}", a.paramsSize, (int) a.status);
 	return RVAL_DECODED;
 }

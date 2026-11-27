@@ -59,11 +59,22 @@
 #define NV_ESC_NR_RM_CONTROL			0x2a
 #define NV_ESC_NR_RM_ALLOC			0x2b
 #define NV_ESC_NR_RM_MAP_MEMORY			0x4e
+#define NV_ESC_NR_RM_UNMAP_MEMORY		0x4f
+#define NV_ESC_NR_RM_SHARE			0x35
 #define NV_ESC_NR_RM_UPDATE_DEVICE_MAPPING_INFO	0x5e
 #define NV_ESC_NR_CARD_INFO			0xc8
 #define NV_ESC_NR_REGISTER_FD			0xc9
 #define NV_ESC_NR_ALLOC_OS_EVENT		0xce
+#define NV_ESC_NR_FREE_OS_EVENT			0xcf
+#define NV_ESC_NR_STATUS_CODE			0xd1
+#define NV_ESC_NR_CHECK_VERSION_STR		0xd2
+#define NV_ESC_NR_IOCTL_XFER_CMD		0xd3
+#define NV_ESC_NR_QUERY_DEVICE_INTR		0xd5
+#define NV_ESC_NR_SYS_PARAMS			0xd6
 #define NV_ESC_NR_NUMA_INFO			0xd7
+#define NV_ESC_NR_SET_NUMA_STATUS		0xd8
+#define NV_ESC_NR_EXPORT_TO_DMABUF_FD		0xd9
+#define NV_ESC_NR_WAIT_OPEN_COMPLETE		0xda
 
 /* UVM command values (bare integers, no _IOC encoding). */
 #define UVM_NR_CREATE_RANGE_GROUP		23
@@ -90,10 +101,57 @@ struct nv_ioctl_alloc_os_event {
 	uint32_t status;
 };
 
+/* nv-ioctl.h: nv_ioctl_free_os_event_t has the same layout. */
+struct nv_ioctl_status_code {
+	uint32_t domain;
+	uint8_t bus;
+	uint8_t slot;
+	uint32_t status;
+};
+
+struct nv_ioctl_rm_api_version {
+	uint32_t cmd;
+	uint32_t reply;
+	char versionString[64];
+};
+
 struct nv_ioctl_xfer {
 	uint32_t cmd;
 	uint32_t size;
 	uint64_t ptr;
+};
+
+struct nv_ioctl_query_device_intr {
+	uint32_t intrStatus;
+	uint32_t status;
+};
+
+struct nv_ioctl_sys_params {
+	uint64_t memblock_size;
+};
+
+struct nv_ioctl_set_numa_status {
+	int32_t status;
+};
+
+struct nv_ioctl_wait_open_complete {
+	int32_t rc;
+	uint32_t adapterStatus;
+};
+
+struct nv_ioctl_export_to_dma_buf_fd {
+	int32_t fd;
+	uint32_t hClient;
+	uint32_t totalObjects;
+	uint32_t numObjects;
+	uint32_t index;
+	uint64_t totalSize;
+	uint8_t mappingType;
+	uint8_t bAllowMmap;
+	uint32_t handles[128];
+	uint64_t offsets[128];
+	uint64_t sizes[128];
+	uint32_t status;
 };
 
 struct nv_pci_info {
@@ -139,6 +197,32 @@ struct nvos00 {
 	uint32_t hRoot;
 	uint32_t hObjectParent;
 	uint32_t hObjectOld;
+	int32_t status;
+};
+
+/* nvos.h: NVOS34_PARAMETERS (NV_ESC_RM_UNMAP_MEMORY). */
+struct nvos34 {
+	uint32_t hClient;
+	uint32_t hDevice;
+	uint32_t hMemory;
+	uint64_t pLinearAddress;
+	int32_t status;
+	uint32_t flags;
+};
+
+/* rs_access.h: RS_SHARE_POLICY. */
+struct nvos57_share_policy {
+	uint32_t target;
+	uint32_t accessMask;
+	uint16_t type;
+	uint8_t action;
+};
+
+/* nvos.h: NVOS57_PARAMETERS (NV_ESC_RM_SHARE). */
+struct nvos57 {
+	uint32_t hClient;
+	uint32_t hObject;
+	struct nvos57_share_policy sharePolicy;
 	int32_t status;
 };
 
@@ -260,6 +344,9 @@ nv_is_prefix(const char *string, const char *prefix)
 	NV_STATIC_ASSERT(sizeof(struct type) == (size))
 
 NV_ASSERT_SIZE(nvos00, 16);
+NV_ASSERT_SIZE(nvos34, 32);
+NV_ASSERT_SIZE(nvos57, 24);
+NV_ASSERT_SIZE(nvos57_share_policy, 12);
 NV_ASSERT_SIZE(nvos02, 48);
 NV_ASSERT_SIZE(nvos02_with_fd, 56);
 NV_ASSERT_SIZE(nvos33, 48);
@@ -269,6 +356,14 @@ NV_ASSERT_SIZE(nvos56, 40);
 NV_ASSERT_SIZE(nvos64, 48);
 NV_ASSERT_SIZE(nv_ioctl_register_fd, 4);
 NV_ASSERT_SIZE(nv_ioctl_alloc_os_event, 16);
+NV_ASSERT_SIZE(nv_ioctl_status_code, 12);
+NV_ASSERT_SIZE(nv_ioctl_rm_api_version, 72);
+NV_ASSERT_SIZE(nv_ioctl_xfer, 16);
+NV_ASSERT_SIZE(nv_ioctl_query_device_intr, 8);
+NV_ASSERT_SIZE(nv_ioctl_sys_params, 8);
+NV_ASSERT_SIZE(nv_ioctl_set_numa_status, 4);
+NV_ASSERT_SIZE(nv_ioctl_wait_open_complete, 8);
+NV_ASSERT_SIZE(nv_ioctl_export_to_dma_buf_fd, 2608);
 NV_ASSERT_SIZE(nv_ioctl_card_info, 72);
 NV_ASSERT_SIZE(nv_ioctl_numa_info, 560);
 NV_ASSERT_SIZE(nv_ioctl_xfer, 16);
@@ -566,6 +661,215 @@ print_numa_info(struct tcb *const tcp, const kernel_ulong_t addr,
 	return RVAL_DECODED;
 }
 
+static int
+print_status_code(struct tcb *const tcp, const kernel_ulong_t addr,
+		  const unsigned int size)
+{
+	struct nv_ioctl_status_code a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprintf("{domain=%#" PRIx32 ", bus=%#x, slot=%#x, status=%d}",
+		a.domain, a.bus, a.slot, (int) a.status);
+	return RVAL_DECODED;
+}
+
+static int
+print_rm_api_version(struct tcb *const tcp, const kernel_ulong_t addr,
+		     const unsigned int size)
+{
+	struct nv_ioctl_rm_api_version a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	/*
+	 * versionString is a 64-byte NUL-padded buffer (the handler compares
+	 * every byte up to NV_RM_API_VERSION_STRING_LENGTH).  The description
+	 * models it as array[int8, 64]; leaving it out here makes the
+	 * converters default it to zero instead of binding a short C string
+	 * to a fixed-size array.
+	 */
+	tprintf("{cmd=%#" PRIx32 ", reply=%#" PRIx32 "}", a.cmd, a.reply);
+	return RVAL_DECODED;
+}
+
+static int
+print_xfer(struct tcb *const tcp, const kernel_ulong_t addr,
+	   const unsigned int size)
+{
+	struct nv_ioctl_xfer a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprintf("{cmd=%#" PRIx32 ", size=%u, ", a.cmd, a.size);
+	PRINT_KLX("ptr", a.ptr);
+	tprints("}");
+	return RVAL_DECODED;
+}
+
+static int
+print_query_device_intr(struct tcb *const tcp, const kernel_ulong_t addr,
+			const unsigned int size)
+{
+	struct nv_ioctl_query_device_intr a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprintf("{intr_status=%#" PRIx32 ", status=%d}",
+		a.intrStatus, (int) a.status);
+	return RVAL_DECODED;
+}
+
+static int
+print_sys_params(struct tcb *const tcp, const kernel_ulong_t addr,
+		 const unsigned int size)
+{
+	struct nv_ioctl_sys_params a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("memblock_size", a.memblock_size);
+	tprints("}");
+	return RVAL_DECODED;
+}
+
+static int
+print_set_numa_status(struct tcb *const tcp, const kernel_ulong_t addr,
+		      const unsigned int size)
+{
+	struct nv_ioctl_set_numa_status a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprintf("{status=%d}", (int) a.status);
+	return RVAL_DECODED;
+}
+
+static int
+print_wait_open_complete(struct tcb *const tcp, const kernel_ulong_t addr,
+			 const unsigned int size)
+{
+	struct nv_ioctl_wait_open_complete a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprintf("{rc=%d, adapter_status=%u}", (int) a.rc, a.adapterStatus);
+	return RVAL_DECODED;
+}
+
+static int
+print_export_to_dma_buf_fd(struct tcb *const tcp, const kernel_ulong_t addr,
+			   const unsigned int size)
+{
+	struct nv_ioctl_export_to_dma_buf_fd a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	/*
+	 * The three 128-entry arrays and the trailing status are left to the
+	 * description's defaults; printing them would bind positionally to the
+	 * scalar fields when the trace is short and is too noisy for a seed.
+	 */
+	tprintf("{fd=%d, h_client=0x%x, total_objects=%u, num_objects=%u"
+		", index=%u, total_size=%#" PRI_klx
+		", mapping_type=%u, b_allow_mmap=%u}",
+		a.fd, a.hClient, a.totalObjects, a.numObjects, a.index,
+		(kernel_ulong_t) a.totalSize, a.mappingType, a.bAllowMmap);
+	return RVAL_DECODED;
+}
+
+static int
+print_nvos34(struct tcb *const tcp, const kernel_ulong_t addr,
+	     const unsigned int size)
+{
+	struct nvos34 a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("h_client", a.hClient);
+	tprints(", ");
+	PRINT_KLX("h_device", a.hDevice);
+	tprints(", ");
+	PRINT_KLX("h_memory", a.hMemory);
+	tprints(", ");
+	PRINT_KLX("p_linear_address", a.pLinearAddress);
+	tprintf(", status=%d, flags=0x%x}",
+		(int) a.status, a.flags);
+	return RVAL_DECODED;
+}
+
+static int
+print_nvos57(struct tcb *const tcp, const kernel_ulong_t addr,
+	     const unsigned int size)
+{
+	struct nvos57 a;
+
+	if (size != sizeof(a))
+		return 0;
+
+	tprints(", ");
+	if (umoven_or_printaddr_ignore_syserror(tcp, addr, sizeof(a), &a))
+		return RVAL_DECODED;
+
+	tprints("{");
+	PRINT_KLX("h_client", a.hClient);
+	tprints(", ");
+	PRINT_KLX("h_object", a.hObject);
+	tprintf(", share_policy={target=0x%x, access_mask=0x%x"
+		", share_type=%u, action=0x%x}, status=%d}",
+		a.sharePolicy.target, a.sharePolicy.accessMask,
+		(unsigned) a.sharePolicy.type, a.sharePolicy.action,
+		(int) a.status);
+	return RVAL_DECODED;
+}
+
 /*
  * The UVM print functions below are not given a size to validate against: a
  * UVM command word is a bare integer, so _IOC_SIZE() over it is not an
@@ -710,6 +1014,18 @@ static const struct nvidia_rm_decoder rm_decoders[] = {
 	{ NV_ESC_NR_CARD_INFO,				print_card_info },
 	{ NV_ESC_NR_REGISTER_FD,			print_register_fd },
 	{ NV_ESC_NR_ALLOC_OS_EVENT,			print_alloc_os_event },
+	/* nv_ioctl_free_os_event_t has the same layout as the alloc struct. */
+	{ NV_ESC_NR_FREE_OS_EVENT,			print_alloc_os_event },
+	{ NV_ESC_NR_STATUS_CODE,			print_status_code },
+	{ NV_ESC_NR_CHECK_VERSION_STR,			print_rm_api_version },
+	{ NV_ESC_NR_IOCTL_XFER_CMD,			print_xfer },
+	{ NV_ESC_NR_QUERY_DEVICE_INTR,			print_query_device_intr },
+	{ NV_ESC_NR_SYS_PARAMS,				print_sys_params },
+	{ NV_ESC_NR_SET_NUMA_STATUS,			print_set_numa_status },
+	{ NV_ESC_NR_EXPORT_TO_DMABUF_FD,		print_export_to_dma_buf_fd },
+	{ NV_ESC_NR_WAIT_OPEN_COMPLETE,			print_wait_open_complete },
+	{ NV_ESC_NR_RM_UNMAP_MEMORY,			print_nvos34 },
+	{ NV_ESC_NR_RM_SHARE,				print_nvos57 },
 	{ NV_ESC_NR_NUMA_INFO,				print_numa_info },
 };
 

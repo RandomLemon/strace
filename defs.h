@@ -60,7 +60,14 @@
 
 #define KCOV_INIT_TRACE _IOR('c', 1, unsigned long)
 #define KCOV_ENABLE _IO('c', 100)
-#define COVER_SIZE (16 << 20)
+/*
+ * KCOV buffer size in entries (8 bytes each).  The fork used to allocate
+ * 16M entries = 128 MiB for *every* traced task (fork and clone/thread
+ * children included); an 8-client MPS workload with its server threads
+ * exhausts a 6.8 GiB guest.  Observed per-syscall coverage in the C2/S1-S4
+ * traces peaks at 6238 entries, so 1M entries keeps >100x headroom.
+ */
+#define COVER_SIZE (1 << 20)
 
 #ifndef HAVE_STRERROR
 const char *strerror(int);

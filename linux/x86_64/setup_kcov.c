@@ -8,7 +8,8 @@
 #define KCOV_INIT_TRACE _IOR('c', 1, unsigned long)
 #define KCOV_ENABLE _IO('c', 100)
 #define KCOV_DISABLE _IO('c', 101)
-#define COVER_SIZE (16 << 20)
+/* Keep in sync with COVER_SIZE in defs.h: 1M entries = 8 MiB per task. */
+#define COVER_SIZE (1 << 20)
 #define KCOV_TRACE_CMP 1
 
 
